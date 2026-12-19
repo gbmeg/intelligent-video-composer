@@ -1,0 +1,30 @@
+{
+  "displayName": "Composer Render Job Failed",
+  "documentation": {
+    "content": "Fires when a Cloud Run Job execution of composer-engine finishes with result=failed. Inspect the execution logs and the run's result.json / verify_report in Cloud Storage.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "enabled": true,
+  "notificationChannels": [],
+  "conditions": [
+    {
+      "displayName": "Cloud Run Job composer-engine failed execution count > 0",
+      "conditionThreshold": {
+        "filter": "resource.type = \"cloud_run_job\" AND resource.labels.job_name = \"composer-engine\" AND metric.type = \"run.googleapis.com/job/completed_execution_count\" AND metric.labels.result = \"failed\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "300s",
+            "perSeriesAligner": "ALIGN_SUM"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ]
+}

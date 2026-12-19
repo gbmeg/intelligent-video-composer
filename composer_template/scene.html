@@ -1,0 +1,460 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Composer template - Big Type / Time Bank, driven by data only</title>
+<style>
+@font-face { font-family: "Inter"; src: url("fonts/Inter-Variable.ttf"); font-weight: 100 900; }
+@font-face { font-family: "Sora"; src: url("fonts/Sora-Variable.ttf"); font-weight: 100 800; }
+html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: transparent; }
+#stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; }
+#stage * { box-sizing: border-box; }
+</style>
+<script>
+// The data file is named in the query (?data=jobs/NAME/data.js). Nothing in this page is specific to one recording.
+const Q = new URLSearchParams(location.search);
+document.write('<script src="' + (Q.get('data') || 'data.js') + '"><\/script>');
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+// Every frame is a pure function of t (seconds from the start of the clip). No CSS animations, no timers.
+const LOOK = Q.get('look') || DATA.look;        // bigtype | timebank
+const LAYER = Q.get('layer') || 'all';          // bg | fg | all
+const COVER = Q.get('cover') === '1';
+const HB = DATA.head;                           // head box in the take's 1080x1920 space
+const G = DATA.geom[LOOK];                      // presenter head box in output pixels at the base scale
+const CAMT = DATA.camera[LOOK];
+const DUR = DATA.dur;
+const M = DATA.moments || [];
+const stage = document.getElementById('stage');
+const DRAW_BG = LAYER !== 'fg', DRAW_FG = LAYER !== 'bg';
+
+const C = { purple: '#1b1642', green: '#2f8757', lpurple: '#9292f7', lgreen: '#afe1bf', ink: '#0c0b16', white: '#ffffff' };
+const TAGC = DATA.tag_color || C.green;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ramp = (t, t0, d) => clamp((t - t0) / d);
+const eo = (p) => 1 - Math.pow(1 - clamp(p), 3);
+const eio = (p) => { p = clamp(p); return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
+const back = (p) => { p = clamp(p); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); };
+const win = (t, a, b, fi = 0.25, fo = 0.25) => Math.min(ramp(t, a, fi), 1 - ramp(t, b - fo, fo));
+const cap1 = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const U = [];
+const fits = [];                                 // elements whose font is shrunk until they fit (after fonts load)
+const problems = [];
+const images = [];
+
+// ---------------------------------------------------------------- camera (presenter zoom), shared with the compositor
+function cam(t) {
+  let s = CAMT.s0, cx = CAMT.cx0, top = CAMT.top0;
+  for (const m of CAMT.moves) { const e = 1 - Math.pow(1 - clamp((t - m.a) / m.d), 3); s += m.ds * e; cx += m.dcx * e; top += m.dtop * e; }
+  return { s, cx, top };
+}
+function GT(t) {                                 // head box in output pixels at time t
+  const c = cam(t), half = c.s * (HB.R - HB.L) / 2;
+  return { s: c.s, cx: c.cx, headL: c.cx - half, headR: c.cx + half, headTop: c.top, chin: c.top + c.s * (HB.chin - HB.top) };
+}
+function el(tag, css, parent, html) {
+  const e = document.createElement(tag);
+  if (css) e.style.cssText = css;
+  if (html != null) e.innerHTML = html;
+  (parent || stage).appendChild(e);
+  return e;
+}
+function img(src, css, parent) {
+  const e = el('img', css, parent);
+  images.push(new Promise((res) => { e.onload = () => res(true); e.onerror = () => { problems.push('image missing: ' + src); res(false); }; }));
+  e.src = src;
+  return e;
+}
+// split words into at most two lines of similar length
+function twoLines(words, oneLineMax) {
+  const len = (a) => a.reduce((n, w) => n + w.w.length, 0) + Math.max(0, a.length - 1);
+  if (words.length < 2 || len(words) <= oneLineMax) return [words];
+  let best = 1, bestCost = Infinity;
+  for (let k = 1; k < words.length; k++) {
+    const cost = Math.max(len(words.slice(0, k)), len(words.slice(k)));
+    if (cost < bestCost) { bestCost = cost; best = k; }
+  }
+  return [words.slice(0, best), words.slice(best)];
+}
+
+// ---------------------------------------------------------------- captions (front layer, fixed band)
+const CAP = {
+  timebank: { font: 'Inter', weight: 800, size: 62, lh: 82, max: 22, upper: false, top: 1340,
+              base: 'rgba(255,255,255,0.96)', spoken: C.lgreen, shadow: '0 3px 14px rgba(8,5,30,0.85), 0 0 2px rgba(8,5,30,0.9)' },
+  bigtype:  { font: 'Inter', weight: 900, size: 58, lh: 80, max: 21, upper: true, top: 1340, ls: '-0.01em',
+              base: 'rgba(255,255,255,0.42)', spoken: '#ffffff', shadow: '0 3px 14px rgba(0,0,0,0.9), 0 0 2px rgba(0,0,0,0.9)' },
+}[LOOK];
+
+function layoutCaptions(words, max) {
+  // units = words that must stay together; phrases end at a sentence end or a comma
+  const units = []; let cur = null;
+  words.forEach((w, i) => {
+    if (!cur) cur = { idx: [], len: 0 };
+    cur.len += (cur.idx.length ? 1 : 0) + w.w.length; cur.idx.push(i);
+    if (!w.glue) {
+      const bare = w.w.replace(/["”’]+$/, '');
+      cur.sent = /[.?!;]$/.test(bare); cur.comma = /[,:—]$/.test(bare);
+      units.push(cur); cur = null;
+    }
+  });
+  if (cur) units.push(cur);
+  const phrases = []; let ph = [], plen = 0;
+  units.forEach((u) => {
+    ph.push(u); plen += u.len + 1;
+    if (u.sent || (u.comma && plen >= 11) || plen >= max * 2 - 6) { phrases.push({ units: ph, sent: u.sent }); ph = []; plen = 0; }
+  });
+  if (ph.length) phrases.push({ units: ph, sent: true });
+  // each phrase: fewest lines that fit, then the most even split (least sum of squared widths)
+  const lines = [];
+  phrases.forEach((p) => {
+    const L = p.units.map((u) => u.len), n = L.length;
+    const width = (a, b) => { let x = 0; for (let i = a; i < b; i++) x += L[i] + (i > a ? 1 : 0); return x; };
+    let cuts = null;
+    for (let k = 1; k <= n && !cuts; k++) {
+      const dp = Array.from({ length: n + 1 }, () => Array(k + 1).fill(Infinity));
+      const prev = Array.from({ length: n + 1 }, () => Array(k + 1).fill(-1));
+      dp[0][0] = 0;
+      for (let i = 1; i <= n; i++) for (let j = 1; j <= Math.min(i, k); j++) for (let m = j - 1; m < i; m++) {
+        const w = width(m, i);
+        if (w > max && i - m > 1) continue;
+        const cst = dp[m][j - 1] + w * w;
+        if (cst < dp[i][j]) { dp[i][j] = cst; prev[i][j] = m; }
+      }
+      if (dp[n][k] < Infinity) {
+        cuts = []; let i = n, j = k;
+        while (j > 0) { const m = prev[i][j]; cuts.unshift([m, i]); i = m; j--; }
+      }
+    }
+    cuts.forEach(([a, b], li) => lines.push({ idx: p.units.slice(a, b).flatMap((u) => u.idx), endSent: p.sent && li === cuts.length - 1 }));
+  });
+  const pages = []; let pg = [];
+  lines.forEach((ln) => { pg.push(ln.idx); if (pg.length === 2 || ln.endSent) { pages.push(pg); pg = []; } });
+  if (pg.length) pages.push(pg);
+  return pages;
+}
+
+function buildCaptions() {
+  const words = DATA.words;
+  const pages = layoutCaptions(words, CAP.max);
+  const wrap = el('div', `position:absolute;left:0;top:${CAP.top}px;width:1080px;height:${CAP.lh * 2 + 24}px;`);
+  const starts = pages.map((pg) => words[pg[0][0]].s - 0.10);
+  // a page leaves the screen when the next one starts, or shortly after its last word when a long pause follows
+  const ends = pages.map((pg, i) => { const last = words[pg[pg.length - 1][pg[pg.length - 1].length - 1]]; return Math.min(i + 1 < pages.length ? starts[i + 1] : DUR, (last.e != null ? last.e : last.s + 0.5) + 1.2); });
+  const pageEls = pages.map((pg) => {
+    const pe = el('div', `position:absolute;left:0;top:0;width:1080px;opacity:0;text-align:center;font-family:${CAP.font};font-weight:${CAP.weight};font-size:${CAP.size}px;line-height:${CAP.lh}px;${CAP.ls ? 'letter-spacing:' + CAP.ls + ';' : ''}${CAP.upper ? 'text-transform:uppercase;' : ''}font-variant-numeric:lining-nums;`, wrap);
+    let inner = pe;
+    if (LOOK === 'timebank') {
+      inner = el('div', `display:inline-block;margin-top:-10px;padding:10px 34px 14px;border-radius:34px;background:rgba(14,10,40,0.58);border:1.5px solid rgba(255,255,255,0.10);`, pe);
+    }
+    const spans = [];
+    pg.forEach((ln) => {
+      const le = el('div', 'white-space:nowrap;', inner); le.className = 'capline';
+      ln.forEach((wi) => {
+        const w = words[wi];
+        const sp = el('span', `display:inline-block;margin:0 0.14em;color:${CAP.base};text-shadow:${CAP.shadow};border-radius:10px;`, le);
+        sp.textContent = w.w;
+        spans.push({ e: sp, s: w.s });
+      });
+    });
+    return { pe, spans };
+  });
+  const allSpans = pageEls.flatMap((p) => p.spans).sort((a, b) => a.s - b.s);
+  U.push((t) => {
+    let cur = -1;
+    for (let i = 0; i < starts.length; i++) if (t >= starts[i] && t < ends[i]) cur = i;
+    pageEls.forEach((p, i) => { p.pe.style.opacity = i === cur ? Math.min(ramp(t, starts[i], 0.07), 1 - ramp(t, ends[i] - 0.12, 0.12)).toFixed(3) : 0; });
+    if (cur < 0) return;
+    let active = null;
+    for (const s of allSpans) if (t >= s.s) active = s;
+    pageEls[cur].spans.forEach((s) => {
+      const said = t >= s.s;
+      s.e.style.color = said ? CAP.spoken : CAP.base;
+      if (LOOK === 'bigtype') {
+        const on = s === active;
+        s.e.style.background = on ? C.lpurple : 'transparent';
+        s.e.style.color = on ? '#0c0b16' : (said ? CAP.spoken : CAP.base);
+        s.e.style.textShadow = on ? 'none' : CAP.shadow;
+        s.e.style.padding = '0 0.12em';
+        s.e.style.margin = '0 0.02em';
+        s.e.style.transform = on ? `scale(${lerp(1.16, 1, eo(ramp(t, s.s, 0.16))).toFixed(4)})` : 'none';
+      }
+    });
+  });
+}
+function watermark() {
+  if (DATA.brand_icon) img(DATA.brand_icon, 'position:absolute;right:36px;top:36px;width:65px;opacity:0.35;');
+}
+
+// ================================================================= LOOK - BIG TYPE
+function bgBigtype() {
+  el('div', `position:absolute;inset:0;background:${C.ink};`);
+  const spot = el('div', 'position:absolute;left:-210px;top:110px;width:1500px;height:1500px;border-radius:50%;background:radial-gradient(circle,rgba(146,146,247,0.34) 0%,rgba(146,146,247,0.10) 36%,rgba(146,146,247,0) 62%);');
+  el('div', 'position:absolute;left:0;top:1280px;width:1080px;height:640px;background:linear-gradient(180deg,rgba(12,11,22,0) 0%,rgba(12,11,22,0.85) 100%);');
+  U.push((t) => { spot.style.transform = `scale(${(1 + 0.03 * Math.sin(t * 0.5) + 0.9 * (cam(t).s / CAMT.s0 - 1)).toFixed(4)})`; });
+  const F = 'font-family:Inter;font-weight:900;text-transform:uppercase;line-height:0.94;letter-spacing:-0.03em;word-spacing:0.06em;';
+  const big = 'position:absolute;font-family:Inter;font-weight:900;line-height:1;letter-spacing:-0.05em;';
+  if (COVER) {
+    const hook = DATA.cover;
+    const c1 = el('div', `position:absolute;left:0;top:226px;width:1080px;text-align:center;${F}`, null,
+      `<div class="fl" style="display:inline-block;white-space:nowrap;font-size:200px;color:#fff">${esc(hook.l1)}</div><br><div class="fl" style="display:inline-block;white-space:nowrap;font-size:200px;color:${C.lpurple}">${esc(hook.l2 || '')}</div>`);
+    c1.querySelectorAll('.fl').forEach((e) => fits.push({ e, maxW: 980 }));
+    if (hook.label) el('div', `position:absolute;left:0;top:140px;width:1080px;text-align:center;`, null,
+      `<span style="display:inline-block;padding:9px 20px;background:${TAGC};color:#fff;font-family:Inter;font-weight:900;font-size:32px;letter-spacing:0.02em;text-transform:uppercase">${esc(hook.label)}</span>`);
+    return;
+  }
+  if (DATA.tag) {
+    const tag = el('div', `position:absolute;left:0;top:232px;width:1080px;text-align:center;`, null,
+      `<span style="display:inline-block;padding:7px 16px;background:${TAGC};color:#fff;font-family:Inter;font-weight:900;font-size:25px;letter-spacing:0.08em;text-transform:uppercase;white-space:nowrap">${esc(DATA.tag)}</span>`);
+    fits.push({ e: tag.firstElementChild, maxW: 900 });
+    U.push((t) => { tag.style.opacity = eo(ramp(t, 0.15, 0.4)).toFixed(3); });
+  }
+  const slam = (e, t, s, d = 0.2) => {
+    const p = eo(ramp(t, s - 0.05, d));
+    e.style.opacity = ramp(t, s - 0.05, 0.08).toFixed(3);
+    e.style.transform = `scale(${lerp(1.28, 1, p).toFixed(4)})`;
+  };
+  const fadeOut = (t, m) => 1 - ramp(t, m.t1 - 0.22, 0.22);
+
+  M.forEach((m) => {
+    if (m.kind === 'headline') {
+      // words stacked above the head; each word lands as it is spoken; the emphasised word is coloured
+      const q = el('div', `position:absolute;left:0;top:296px;width:1080px;text-align:center;${F}`);
+      const lines = twoLines(m.words, 11);
+      const spans = [];
+      lines.forEach((ln, li) => {
+        const row = el('div', `display:inline-block;white-space:nowrap;font-size:${lines.length === 1 ? 172 : (li === 0 ? 132 : 172)}px;`, q);
+        ln.forEach((w, wi) => spans.push({ e: el('span', `display:inline-block;color:${w.em ? C.lpurple : '#fff'};${wi < ln.length - 1 ? 'margin-right:0.2em;' : ''}`, row, esc(w.w)), s: w.s }));
+        fits.push({ e: row, maxW: 990 });
+        if (li < lines.length - 1) el('br', '', q);
+      });
+      U.push((t) => { const o = fadeOut(t, m); spans.forEach((x) => { slam(x.e, t, x.s); x.e.style.opacity = (parseFloat(x.e.style.opacity) * o).toFixed(3); }); });
+    } else if (m.kind === 'number' && m.slot === 'split' && m.value.length === 2) {
+      // two giant digits either side of the face, behind the presenter
+      const dA = el('div', `${big}font-size:560px;color:#fff;`, null, esc(m.value[0]));
+      const dB = el('div', `${big}font-size:560px;color:#fff;`, null, esc(m.value[1]));
+      dA.style.transformOrigin = '100% 50%'; dB.style.transformOrigin = '0% 50%';
+      const line = m.label ? el('div', `position:absolute;left:0;top:300px;width:1080px;text-align:center;${F}`, null,
+        `<span style="display:inline-block;white-space:nowrap;font-size:104px;color:${C.lpurple}">${esc(m.label)}</span>`) : null;
+      if (line) fits.push({ e: line.firstElementChild, maxW: 980 });
+      U.push((t) => {
+        const g = GT(t), fm = g.headTop + (g.chin - g.headTop) * 0.52, o = fadeOut(t, m);
+        dA.style.right = (1080 - g.headL - 44).toFixed(2) + 'px'; dA.style.top = (fm - 300).toFixed(2) + 'px';
+        dB.style.left = (g.headR - 44).toFixed(2) + 'px'; dB.style.top = (fm - 300).toFixed(2) + 'px';
+        slam(dA, t, m.s, 0.24); slam(dB, t, m.s + 0.06, 0.24);
+        dA.style.opacity = (parseFloat(dA.style.opacity) * o).toFixed(3);
+        dB.style.opacity = (parseFloat(dB.style.opacity) * o).toFixed(3);
+        if (line) {
+          const p = eo(ramp(t, m.s + 0.20, 0.25));
+          line.style.opacity = (p * o).toFixed(3);
+          line.style.transform = `translateY(${((1 - p) * 18).toFixed(2)}px)`;
+        }
+      });
+    } else if (m.kind === 'number' && (m.slot === 'left' || m.slot === 'right')) {
+      // a pair of numbers, one each side of the face, each with a small label
+      const left = m.slot === 'left', col = left ? '#fff' : C.lgreen, lab = left ? C.lpurple : C.lgreen;
+      const box = el('div', `position:absolute;text-align:${left ? 'right' : 'left'};`, null,
+        (m.label ? `<div style="font-family:Inter;font-weight:900;font-size:36px;letter-spacing:0.12em;text-transform:uppercase;white-space:nowrap;color:${lab};margin-${left ? 'right' : 'left'}:8px">${esc(m.label)}</div>` : '') +
+        `<div style="${big}position:static;font-size:${m.value.length <= 2 ? 248 : (m.value.length === 3 ? 176 : 132)}px;color:${col};">${esc(m.value)}</div>`);
+      box.style.transformOrigin = left ? '100% 60%' : '0% 60%';
+      box.className = 'keepin';
+      U.push((t) => {
+        const g = GT(t), fm = g.headTop + (g.chin - g.headTop) * 0.52;
+        if (left) box.style.right = (1080 - g.headL - 6).toFixed(2) + 'px'; else box.style.left = (g.headR - 6).toFixed(2) + 'px';
+        box.style.top = (fm - 188).toFixed(2) + 'px';
+        slam(box, t, m.s, 0.22);
+        box.style.opacity = (parseFloat(box.style.opacity) * fadeOut(t, m)).toFixed(3);
+      });
+    } else if (m.kind === 'number') {
+      // any other number ("60%", "100"): large, centred above the head, with its label under it
+      const q = el('div', `position:absolute;left:0;top:286px;width:1080px;text-align:center;${F}`, null,
+        `<span style="display:inline-block;white-space:nowrap;font-size:230px;color:#fff;letter-spacing:-0.05em">${esc(m.value)}</span>` +
+        (m.label ? `<br><span style="display:inline-block;white-space:nowrap;font-size:72px;color:${C.lpurple}">${esc(m.label)}</span>` : ''));
+      q.querySelectorAll('span').forEach((e) => fits.push({ e, maxW: 980 }));
+      const kids = q.querySelectorAll('span');
+      U.push((t) => {
+        const o = fadeOut(t, m);
+        slam(kids[0], t, m.s, 0.22); kids[0].style.opacity = (parseFloat(kids[0].style.opacity) * o).toFixed(3);
+        if (kids[1]) { const p = eo(ramp(t, m.s + 0.18, 0.25)); kids[1].style.opacity = (p * o).toFixed(3); }
+      });
+    } else if (m.kind === 'list') {
+      // one big item at a time as it is spoken, with the items already said kept in a small row under it
+      const items = m.items.map((it) => ({ e: el('div', `position:absolute;left:0;top:300px;width:1080px;text-align:center;${F}opacity:0;`, null,
+        `<span style="display:inline-block;white-space:nowrap;font-size:150px;color:#fff">${esc(it.w)}</span>`), s: it.s }));
+      items.forEach((x) => fits.push({ e: x.e.firstElementChild, maxW: 980 }));
+      const trail = el('div', `position:absolute;left:40px;top:478px;width:1000px;text-align:center;font-family:Inter;font-weight:900;font-size:40px;line-height:50px;letter-spacing:0.05em;text-transform:uppercase;color:${C.lgreen};`);
+      const tr = m.items.map((it, i) => el('span', 'display:inline-block;opacity:0;margin:0 0.35em;white-space:nowrap;', trail, esc(it.w)));
+      fits.push({ e: trail, maxH: 104 });
+      U.push((t) => {
+        const o = fadeOut(t, m);
+        items.forEach((x, i) => {
+          const next = i + 1 < items.length ? items[i + 1].s : m.t1;
+          const on = t >= x.s - 0.04 && t < next - 0.04;
+          slam(x.e, t, x.s, 0.18);
+          x.e.style.opacity = on ? (parseFloat(x.e.style.opacity) * o).toFixed(3) : 0;
+        });
+        tr.forEach((e, i) => {
+          const p = eo(ramp(t, m.items[i].s + 0.10, 0.2));
+          e.style.opacity = (p * o).toFixed(3);
+          e.style.transform = `translateY(${((1 - p) * -14).toFixed(2)}px)`;
+        });
+      });
+    }
+  });
+}
+
+// ================================================================= LOOK - TIME BANK (glass panel)
+function bgTimebank() {
+  el('div', 'position:absolute;inset:0;background:linear-gradient(180deg,#241d58 0%,#1b1642 42%,#0d0a26 100%);');
+  const g1 = el('div', 'position:absolute;left:-260px;top:-160px;width:900px;height:900px;border-radius:50%;background:radial-gradient(circle,rgba(146,146,247,0.30) 0%,rgba(146,146,247,0.0) 62%);');
+  const g2 = el('div', 'position:absolute;left:420px;top:1050px;width:1000px;height:1000px;border-radius:50%;background:radial-gradient(circle,rgba(47,135,87,0.26) 0%,rgba(47,135,87,0.0) 62%);');
+  const ring1 = el('div', 'position:absolute;left:40px;top:560px;width:1000px;height:1000px;border-radius:50%;border:2px solid rgba(146,146,247,0.16);');
+  const ring2 = el('div', 'position:absolute;left:-70px;top:450px;width:1220px;height:1220px;border-radius:50%;border:1.5px solid rgba(175,225,191,0.10);');
+  const dot = el('div', 'position:absolute;width:14px;height:14px;border-radius:50%;background:#afe1bf;box-shadow:0 0 18px rgba(175,225,191,0.9);');
+  el('div', 'position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 55%,rgba(5,3,20,0.55) 100%);');
+  U.push((t) => {
+    g1.style.transform = `translate(${(Math.sin(t * 0.21) * 50).toFixed(2)}px,${(Math.cos(t * 0.17) * 36).toFixed(2)}px)`;
+    g2.style.transform = `translate(${(Math.cos(t * 0.19) * 56).toFixed(2)}px,${(Math.sin(t * 0.23) * 40).toFixed(2)}px)`;
+    const a = -2.2 + t * 0.10;
+    dot.style.left = (540 + Math.cos(a) * 500 - 7).toFixed(2) + 'px';
+    dot.style.top = (1060 + Math.sin(a) * 500 - 7).toFixed(2) + 'px';
+    const k = (1 + 0.8 * (cam(t).s / CAMT.s0 - 1)).toFixed(4);
+    ring1.style.transform = `scale(${k})`; ring2.style.transform = `scale(${k})`;
+  });
+  if (COVER) {
+    const hook = DATA.cover;
+    const c1 = el('div', `position:absolute;left:0;top:236px;width:1080px;text-align:center;font-family:Sora;font-weight:800;line-height:1.02;letter-spacing:-0.025em;text-shadow:0 10px 40px rgba(5,3,20,0.6);`, null,
+      `<div class="fl" style="display:inline-block;white-space:nowrap;font-size:156px;color:#fff">${esc(cap1(hook.l1))}</div><br><div class="fl" style="display:inline-block;white-space:nowrap;font-size:156px;color:${C.lgreen}">${esc(hook.l2 || '')}</div>`);
+    c1.querySelectorAll('.fl').forEach((e) => fits.push({ e, maxW: 940 }));
+    if (hook.label) el('div', `position:absolute;left:0;top:134px;width:1080px;text-align:center;`, null,
+      `<span style="display:inline-block;padding:10px 26px;border-radius:999px;background:${TAGC};color:#fff;font-family:Sora;font-weight:700;font-size:32px;letter-spacing:0.04em;text-transform:uppercase">${esc(hook.label)}</span>`);
+    return;
+  }
+  const panel = el('div', 'position:absolute;left:60px;top:236px;width:960px;height:328px;border-radius:44px;background:linear-gradient(155deg,rgba(255,255,255,0.13),rgba(255,255,255,0.045));border:1.5px solid rgba(255,255,255,0.18);box-shadow:0 26px 70px rgba(5,3,20,0.5), inset 0 1px 0 rgba(255,255,255,0.12);overflow:hidden;');
+  U.push((t) => {
+    const p = eo(ramp(t, 0.10, 0.45));
+    panel.style.opacity = p.toFixed(3);
+    panel.style.transform = `translateY(${((1 - p) * -22).toFixed(2)}px)`;
+  });
+  if (DATA.tag) {
+    const parts = String(DATA.tag).split(/\s*[·|]\s*/);
+    const chipRow = el('div', 'position:absolute;left:34px;top:26px;display:flex;align-items:center;gap:16px;font-family:Inter;font-weight:800;font-size:25px;letter-spacing:0.09em;text-transform:uppercase;white-space:nowrap;', panel);
+    el('div', `padding:8px 18px 8px;border-radius:999px;background:${TAGC};color:#fff;`, chipRow, esc(parts[0]));
+    if (parts[1]) el('div', 'color:rgba(255,255,255,0.78);', chipRow, esc(parts.slice(1).join(' · ')));
+    fits.push({ e: chipRow, maxW: 892 });
+  }
+  const vis = (t, m) => win(t, m.t0 - 0.15, m.t1, 0.3, 0.25);
+  if (DATA.cover) {
+    const idle = el('div', 'position:absolute;left:0;top:92px;width:960px;text-align:center;font-family:Sora;font-weight:800;line-height:1.12;letter-spacing:-0.02em;', panel,
+      `<div class="fl" style="display:inline-block;white-space:nowrap;font-size:84px;color:rgba(255,255,255,0.95)">${esc(cap1(DATA.cover.l1))}</div><br><div class="fl" style="display:inline-block;white-space:nowrap;font-size:84px;color:${C.lgreen}">${esc(DATA.cover.l2 || '')}</div>`);
+    idle.querySelectorAll('.fl').forEach((e) => fits.push({ e, maxW: 860 }));
+    U.push((t) => {
+      let busy = 0;
+      for (const m of M) busy = Math.max(busy, vis(t, m));
+      idle.style.opacity = ((1 - busy) * eo(ramp(t, 0.25, 0.4))).toFixed(3);
+    });
+  } else {
+    U.push((t) => { let busy = 0; for (const m of M) busy = Math.max(busy, vis(t, m)); panel.style.opacity = busy.toFixed(3); });
+  }
+
+  M.forEach((m) => {
+    if (m.kind === 'headline') {
+      const lines = twoLines(m.words, 16);
+      const q = el('div', `position:absolute;left:0;top:${lines.length === 1 ? 118 : 86}px;width:960px;text-align:center;font-family:Sora;font-weight:800;line-height:1.1;color:#fff;letter-spacing:-0.02em;`, panel);
+      const spans = [];
+      lines.forEach((ln, li) => {
+        const row = el('div', `display:inline-block;white-space:nowrap;font-size:${lines.length === 1 ? 98 : 88}px;`, q);
+        ln.forEach((w, wi) => spans.push({ e: el('span', `display:inline-block;${wi < ln.length - 1 ? 'margin-right:0.26em;' : ''}`, row, esc(li === 0 && wi === 0 ? cap1(w.w) : w.w)), s: w.s, em: w.em }));
+        fits.push({ e: row, maxW: 880 });
+        if (li < lines.length - 1) el('br', '', q);
+      });
+      U.push((t) => {
+        q.style.opacity = vis(t, m).toFixed(3);
+        q.style.transform = `scale(${lerp(0.94, 1, eo(ramp(t, m.t0 - 0.15, 0.35))).toFixed(4)})`;
+        spans.forEach((x) => {
+          if (!x.em) return;
+          const gk = ramp(t, x.s - 0.06, 0.18);
+          x.e.style.color = `rgb(${Math.round(lerp(255, 175, gk))},${Math.round(lerp(255, 225, gk))},${Math.round(lerp(255, 191, gk))})`;
+        });
+      });
+    } else if (m.kind === 'number') {
+      // one number sits on the left; the second of a pair sits on the right in green
+      const right = m.slot === 'right';
+      const size = m.value.length <= 2 ? 150 : (m.value.length === 3 ? 132 : 104);
+      const box = el('div', `position:absolute;${right ? 'right:44px;text-align:right;' : 'left:44px;'}top:84px;font-family:Sora;font-weight:800;color:${right ? C.lgreen : '#fff'};line-height:1;letter-spacing:-0.03em;white-space:nowrap;`, panel,
+        `<span style="font-size:${size}px">${esc(m.value)}</span>`);
+      const lab = m.label ? el('div', `position:absolute;${right ? 'right:48px;text-align:right;' : 'left:48px;'}top:246px;font-family:Inter;font-weight:800;font-size:34px;letter-spacing:0.12em;text-transform:uppercase;white-space:nowrap;color:${right ? C.lgreen : 'rgba(255,255,255,0.78)'};`, panel, esc(m.label)) : null;
+      if (lab) fits.push({ e: lab, maxW: m.slot === 'split' || m.slot === 'top' ? 860 : 420 });
+      U.push((t) => {
+        const o = (1 - ramp(t, m.t1 - 0.25, 0.25));
+        const np = back(ramp(t, m.s - 0.10, 0.42));
+        box.style.opacity = (ramp(t, m.s - 0.10, 0.18) * o).toFixed(3);
+        box.style.transform = `translateY(${((1 - np) * 26).toFixed(2)}px)`;
+        if (lab) lab.style.opacity = (eo(ramp(t, m.s + 0.15, 0.35)) * o).toFixed(3);
+      });
+    } else if (m.kind === 'list') {
+      const view = el('div', 'position:absolute;left:0;top:0;width:960px;height:328px;', panel);
+      const row = el('div', 'position:absolute;left:34px;top:92px;width:892px;display:flex;flex-wrap:wrap;gap:16px 16px;align-content:flex-start;font-family:Inter;font-weight:800;font-size:58px;line-height:1.1;', view);
+      const chips = m.items.map((it) => ({ e: el('div', 'padding:14px 26px 16px;border-radius:999px;background:rgba(255,255,255,0.07);border:1.5px solid rgba(255,255,255,0.14);color:rgba(255,255,255,0.0);white-space:nowrap;', row, esc(cap1(it.w))), s: it.s }));
+      fits.push({ e: row, maxH: 216 });
+      U.push((t) => {
+        view.style.opacity = vis(t, m).toFixed(3);
+        chips.forEach((x) => {
+          const on = t >= x.s - 0.03, p = back(ramp(t, x.s - 0.03, 0.30));
+          x.e.style.background = on ? C.lgreen : 'rgba(255,255,255,0.07)';
+          x.e.style.borderColor = on ? C.lgreen : 'rgba(255,255,255,0.14)';
+          x.e.style.color = on ? '#12301f' : 'rgba(255,255,255,0.0)';
+          x.e.style.transform = `scale(${on ? lerp(0.86, 1, p).toFixed(4) : 1})`;
+          x.e.style.boxShadow = on ? `0 0 ${(26 * (1 - ramp(t, x.s, 0.9)) + 6).toFixed(1)}px rgba(175,225,191,0.55)` : 'none';
+        });
+      });
+    }
+  });
+}
+
+// ---------------------------------------------------------------- build
+if (DRAW_BG) ({ timebank: bgTimebank, bigtype: bgBigtype })[LOOK]();
+if (DRAW_FG && !COVER) { buildCaptions(); watermark(); }
+
+window.setT = (t) => { for (const f of U) f(t); };
+window.ready = (async () => {
+  try {
+    await Promise.all([document.fonts.load('800 40px Inter', 'A1'), document.fonts.load('900 40px Inter', 'A1'), document.fonts.load('800 40px Sora', 'A1')]);
+    await document.fonts.ready;
+    for (const f of ['800 40px Inter', '900 40px Inter', '800 40px Sora']) if (!document.fonts.check(f, 'A1')) problems.push('font not loaded: ' + f);
+    await Promise.all(images);
+    // shrink any text that is wider (or taller) than its slot; the same data always gives the same sizes
+    fits.forEach((f) => {
+      const size0 = parseFloat(getComputedStyle(f.e).fontSize);
+      let size = size0, guard = 0;
+      const over = () => (f.maxW && f.e.getBoundingClientRect().width > f.maxW) || (f.maxH && f.e.getBoundingClientRect().height > f.maxH);
+      while (over() && guard++ < 60) { size *= 0.96; f.e.style.fontSize = size.toFixed(2) + 'px'; }
+      if (over()) problems.push('text does not fit its slot: ' + f.e.textContent.slice(0, 60));
+      if (size < size0 * 0.42) problems.push('text had to shrink below 42% to fit (too long for this look): ' + f.e.textContent.slice(0, 60));
+    });
+    // every caption line must fit inside the safe width
+    document.querySelectorAll('.capline').forEach((ln) => {
+      const k = ln.children; if (!k.length) return;
+      const w = k[k.length - 1].getBoundingClientRect().right - k[0].getBoundingClientRect().left;
+      if (w > 960) problems.push('caption line too wide (' + Math.round(w) + 'px): ' + ln.textContent);
+    });
+    // side numerals must sit fully inside the frame through the whole clip
+    for (let tt = 0; tt <= DUR; tt += 0.1) {
+      window.setT(tt);
+      document.querySelectorAll('.keepin').forEach((e) => {
+        if (parseFloat(e.style.opacity || '1') < 0.5) return;
+        const l = e.offsetLeft, r = l + e.offsetWidth;
+        if (l < 20 || r > 1060) problems.push('graphic outside the frame (' + Math.round(l) + '..' + Math.round(r) + 'px) at ' + tt.toFixed(1) + ' s: ' + e.textContent);
+      });
+    }
+    window.setT(0);
+    return problems.length ? [...new Set(problems)].join(' | ') : 'ok';
+  } catch (e) { return 'error: ' + e; }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+{
+ "fps": 30,
+ "target_lufs": -16.0,
+ "true_peak_ceiling": -1.5,
+ "lead_sec": 0.5,
+ "tail_sec": 0.7,
+ "asr_model": "small.en",
+ "key": "chromakey=0x00FF00:0.16:0.06,despill=type=green:mix=0.6",
+ "camera_anchor_down_the_head": 0.25,
+ "min_gap_between_camera_moves_sec": 0.8,
+ "brand_icon": null,
+ "moment_rules": {
+  "max_moments_per_minute": 9,
+  "min_gap_between_moment_starts_sec": 2.2,
+  "min_visible_sec": 1.1,
+  "hold_headline_sec": 3.2,
+  "hold_number_sec": 3.2,
+  "hold_after_last_list_item_sec": 1.6,
+  "pair_numbers_if_within_sec": 3.0,
+  "headline_max_words": 5,
+  "headline_max_chars": 28,
+  "label_max_words": 3,
+  "list_min_items": 2,
+  "list_max_items": 6,
+  "list_item_max_chars": 24,
+  "tag_max_words": 5
+ },
+ "looks": {
+  "bigtype": {
+   "name": "Big Type",
+   "describe": "Near-black backdrop with one soft violet spotlight. Very large white capital letters land word by word above the presenter as they are spoken; a two-digit number can appear as two giant digits either side of the face. Loud and immediate. USE FOR student-facing exam content: tips, hacks, score advice, test-format facts - where short claims and key numbers must stop a student who is scrolling.",
+   "s": 0.96,
+   "head_top": 604,
+   "s_base": 0.94,
+   "s_headline": 1.08,
+   "s_number": 1.02,
+   "s_pair": 1.06,
+   "glow": "0x000000",
+   "glow_a": 0.55,
+   "glow_sigma": 34,
+   "glow_dy": 10,
+   "eq": "eq=saturation=0.86:contrast=1.06",
+   "s_pair_wide": 0.9
+  },
+  "timebank": {
+   "name": "Time Bank",
+   "describe": "Deep navy-violet backdrop with slow soft glows and a frosted glass panel above the presenter. The panel shows a calm headline, a number with its label, or rounded chips that light up one by one as each item is said. Composed and premium. USE FOR business-facing content for institute owners, partners or staff: product, set-up, onboarding and support explanations - where the viewer wants to see clearly what they get.",
+   "s": 0.9,
+   "head_top": 592,
+   "s_base": 0.9,
+   "s_headline": 0.99,
+   "s_number": 0.96,
+   "s_pair": 1.0,
+   "glow": "0x9292f7",
+   "glow_a": 0.38,
+   "glow_sigma": 30,
+   "glow_dy": 0,
+   "eq": null,
+   "s_pair_wide": 0.9
+  }
+ },
+ "tag_colors": {
+  "languagecert": "#FF3200"
+ },
+ "default_tag_color": "#2f8757",
+ "gemini": {
+  "project": "",
+  "location": "global",
+  "model": "gemini-4-hydrogen",
+  "max_output_tokens": 16000
+ }
+}

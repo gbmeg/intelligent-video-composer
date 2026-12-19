@@ -1,0 +1,34 @@
+# Builds and pushes both Intelligent Video Composer container images to Artifact Registry.
+# Usage:
+#   gcloud builds submit . --config=cloudbuild.yaml \
+#     --substitutions=_REGION=asia-south1,_REPO=composer-images,_TAG=v3 \
+#     --region=asia-south1 --project=YOUR_PROJECT_ID
+steps:
+  - id: build-composer-app
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/composer-app:${_TAG}
+      - ./composer_app
+    waitFor: ['-']
+
+  - id: build-composer-engine
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/composer-engine:${_TAG}
+      - ./composer_template
+    waitFor: ['-']
+
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/composer-app:${_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/composer-engine:${_TAG}
+
+substitutions:
+  _REGION: asia-south1
+  _REPO: composer-images
+  _TAG: latest
+
+timeout: 1800s

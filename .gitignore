@@ -1,0 +1,54 @@
+# Access codes, API keys, service account keys, and local environment files
+*code*.txt
+*secret*
+*credentials*.json
+service-account*.json
+*.pem
+*.p12
+.env
+.env.*
+
+# Raw recordings, audio intermediates, and render run outputs
+composer_template/jobs/
+jobs/
+inputs/
+runs/
+out/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*_cover.png
+*_sheet.jpg
+result.json
+verify_report*.json
+selftest_report*.json
+plan_raw.json
+plan_checked.json
+plan_prompt.txt
+plan_error.txt
+run_log.txt
+words.json
+data.js
+
+# Python, Node, IDE, and OS artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Android build outputs and local SDK paths
+android_app/.gradle/
+android_app/build/
+android_app/app/build/
+android_app/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks

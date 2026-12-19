@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intelligent Video Composer</title>
+<style>
+  :root {
+    --bg: #0e1926; --panel: #16263a; --panel2: #1c3049; --line: #2a425f; --text: #eef3f8; --soft: #a9b9cb;
+    --green: #b7e58a; --blue: #8ab4f8; --red: #ff8f8f; --amber: #ffd27a; --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--blue); }
+  .top { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .brand { font-weight: 800; font-size: 19px; color: var(--text); text-decoration: none; letter-spacing: .2px; }
+  .sub { color: var(--soft); font-size: 14px; }
+  main { max-width: 1120px; margin: 0 auto; padding: 22px 20px 80px; }
+  h1 { font-size: clamp(26px, 5vw, 40px); line-height: 1.12; margin: 10px 0 10px; letter-spacing: -.4px; }
+  h2 { font-size: 13px; letter-spacing: 1.6px; text-transform: uppercase; color: var(--blue); margin: 34px 0 12px; }
+  h3 { font-size: 18px; margin: 0 0 6px; }
+  p { margin: 0 0 10px; }
+  .lead { color: var(--green); font-size: 18px; max-width: 760px; }
+  .muted { color: var(--soft); }
+  .small { font-size: 14px; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .pick { cursor: pointer; text-align: left; color: inherit; font: inherit; width: 100%; display: block; position: relative; }
+  .pick:hover { border-color: var(--blue); }
+  .pick.on { border-color: var(--green); box-shadow: 0 0 0 2px var(--green) inset; }
+  .pick .tick { position: absolute; right: 12px; top: 12px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); }
+  .pick.on .tick { background: var(--green); border-color: var(--green); }
+  .design { display: grid; grid-template-columns: 84px 1fr; gap: 14px; align-items: start; }
+  .design img, .design .auto { width: 84px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 10px; background: var(--panel2); display: block; }
+  .design .auto { display: grid; place-items: center; font-size: 30px; color: var(--green); border: 1px dashed var(--line); }
+  .clip { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .btn { background: var(--green); color: #10210a; border: 0; border-radius: 999px; padding: 13px 26px; font: inherit; font-weight: 800; cursor: pointer; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 600; padding: 9px 16px; }
+  input[type=text], input[type=password], textarea { width: 100%; background: #0b1420; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; font: inherit; }
+  textarea { min-height: 120px; resize: vertical; }
+  label { display: block; font-size: 14px; color: var(--soft); margin: 12px 0 5px; }
+  .pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; background: var(--panel2); color: var(--soft); }
+  .pill.pass { background: #244a2a; color: var(--green); } .pill.fail { background: #55262a; color: var(--red); } .pill.run { background: #26405f; color: var(--blue); }
+  .msg { margin-top: 12px; color: var(--amber); min-height: 22px; }
+  .two { display: grid; gap: 22px; grid-template-columns: minmax(250px, 320px) 1fr; align-items: start; }
+  @media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); align-items: start; }
+  .steps li:last-child { border-bottom: 0; }
+  .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); margin-top: 2px; }
+  .done .dot { background: var(--green); border-color: var(--green); } .failed .dot { background: var(--red); border-color: var(--red); }
+  .running .dot { border-color: var(--blue); border-top-color: transparent; animation: spin 1s linear infinite; }
+  .waiting, .skipped { color: var(--soft); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .running .dot { animation: none; border-top-color: var(--blue); } }
+  .big { font-size: clamp(24px, 4vw, 34px); font-weight: 800; line-height: 1.15; }
+  .quote { border-left: 3px solid var(--green); padding-left: 14px; margin: 10px 0 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  td, th { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--soft); font-weight: 600; font-size: 13px; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--soft); }
+  .videos { display: flex; flex-wrap: wrap; gap: 18px; }
+  .videos figure { margin: 0; width: min(300px, 100%); }
+  .videos video, .videos img { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: 12px; display: block; object-fit: cover; }
+  figcaption { font-size: 14px; color: var(--soft); margin-top: 6px; }
+  .sheet { width: 100%; border-radius: 12px; display: block; }
+  .stack > * + * { margin-top: 16px; }
+  dl { display: grid; grid-template-columns: minmax(110px, 170px) 1fr; gap: 6px 14px; margin: 0; font-size: 15px; }
+  dt { color: var(--soft); } dd { margin: 0; }
+  .thumb { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 10px; background: var(--panel2); display: block; margin-bottom: 10px; }
+  .runs { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .runs a { color: inherit; text-decoration: none; }
+  ul.plain { margin: 6px 0 0; padding-left: 18px; }
+  .ok { color: var(--green); } .bad { color: var(--red); }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#">Intelligent Video Composer</a>
+  <span class="sub">Gemini 4 chooses. Reusable software renders.</span>
+  <button id="exit" class="btn ghost small" type="button" hidden style="margin-left:auto;padding:6px 14px">Sign out</button>
+</header>
+<main id="app"></main>
+<script>
+"use strict";
+const app = document.getElementById("app");
+const exitBtn = document.getElementById("exit");
+let timer = null, chosen = { job: null, look: "auto" }, home = null, role = null;
+exitBtn.addEventListener("click", async () => {
+  try { await api("/api/exit", { method: "POST" }); } catch (e) {}
+  location.hash = ""; gate();
+});
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, "");
+    else e.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return e;
+}
+async function api(path, options) {
+  const r = await fetch(path, Object.assign({ credentials: "same-origin" }, options || {}));
+  let d = {};
+  try { d = await r.json(); } catch (e) { d = { error: "The server did not answer properly." }; }
+  if (r.status === 401 && path !== "/api/enter") { gate(); throw new Error("code"); }
+  if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d;
+}
+function clock(sec) {
+  if (sec === null || sec === undefined) return "";
+  const s = Math.max(0, Math.round(sec)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+function when(iso) {
+  const d = new Date(iso); if (isNaN(d)) return "";
+  return d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+function pill(status) {
+  const words = { PASS: "Finished · all checks passed", FAIL: "Finished · a check failed", STOPPED: "Stopped", RUNNING: "Working",
+                  STARTING: "Starting", NOT_STARTED: "Did not start", LOST: "No news" }[status] || status;
+  const cls = status === "PASS" ? "pass" : (status === "RUNNING" || status === "STARTING") ? "run" : "fail";
+  return h("span", { class: "pill " + cls }, words);
+}
+function show(...nodes) { app.replaceChildren(...nodes); window.scrollTo(0, 0); }
+
+/* ---------- access code ---------- */
+function gate(message) {
+  clearTimeout(timer);
+  role = null; exitBtn.hidden = true;
+  const input = h("input", { type: "password", autocomplete: "off", placeholder: "Access code" });
+  const msg = h("div", { class: "msg" }, message || "");
+  const form = h("form", { class: "card", style: "max-width:420px", onsubmit: async (ev) => {
+    ev.preventDefault(); msg.textContent = "";
+    try { const r = await api("/api/enter", { method: "POST", body: JSON.stringify({ code: input.value }) }); role = r.role || null; route(); }
+    catch (e) { msg.textContent = e.message; }
+  } }, h("h3", {}, "Enter the access code"), h("p", { class: "muted small" }, "Enter your code to view or run the composer."),
+     input, h("div", { class: "row", style: "margin-top:14px" }, h("button", { class: "btn" }, "Open")), msg);
+  show(h("h1", {}, "Intelligent Video Composer"), form);
+  input.focus();
+}
+
+/* ---------- home ---------- */
+function runTile(r) {
+  return h("a", { href: "#run=" + r.job + "/" + r.run },
+    r.cover ? h("img", { class: "thumb", src: r.cover, alt: "", loading: "lazy" }) : h("div", { class: "thumb" }),
+    h("div", { class: "small" }, h("strong", {}, r.title), r.look_name ? " · " + r.look_name : ""),
+    h("div", { class: "small muted" }, when(r.when)), pill(r.status));
+}
+async function showHome() {
+  clearTimeout(timer);
+  show(h("p", { class: "muted" }, "Loading…"));
+  try { home = await api("/api/home"); } catch (e) { if (e.message !== "code") show(h("p", { class: "bad" }, e.message)); return; }
+  role = home.role || role; exitBtn.hidden = false;
+  const isOwner = role === "owner";
+  const looks = [{ key: "auto", name: "Let Gemini choose", what: "Gemini watches the recording, reads the script and picks the design that suits who the video is for.", use_for: null, image: null }].concat(home.designs);
+  const done = home.runs.filter((r) => r.status === "PASS" && r.video);
+  const active = isOwner ? home.runs.filter((r) => r.status === "RUNNING" || r.status === "STARTING") : [];
+
+  const nodes = [
+    h("h1", {}, "From raw recording to finished video"),
+    h("p", { class: "lead" }, "Give it a recording and its script. Gemini 4 watches it, chooses a design from the library and plans what appears on screen. Software checks the plan against the script and renders the video on Cloud Run.")
+  ];
+
+  if (isOwner) {
+    if (!home.library.some((x) => x.name === chosen.job)) chosen.job = null;
+    const go = h("button", { class: "btn", disabled: !chosen.job }, "Compose the video");
+    const msg = h("div", { class: "msg" });
+    const recCards = home.library.map((rec) => {
+      const card = h("button", { class: "card pick" + (chosen.job === rec.name ? " on" : ""), type: "button" },
+        h("span", { class: "tick" }), h("h3", { style: "padding-right:30px" }, rec.title),
+        h("p", { class: "muted small" }, rec.words + " words · " + rec.megabytes + " MB" + (rec.title !== rec.name ? " · " + rec.name : "")),
+        h("p", { class: "small clip" }, "“" + rec.script + "”"));
+      card.addEventListener("click", () => { chosen.job = rec.name; recGrid.querySelectorAll(".pick").forEach((x) => x.classList.remove("on")); card.classList.add("on"); go.disabled = false; });
+      return card;
+    });
+    const recGrid = h("div", { class: "grid" }, recCards, addCard());
+    const lookGrid = h("div", { class: "grid" });
+    looks.forEach((d) => {
+      const card = h("button", { class: "card pick" + (chosen.look === d.key ? " on" : ""), type: "button" },
+        h("span", { class: "tick" }),
+        h("div", { class: "design" },
+          d.image ? h("img", { src: d.image, alt: d.name + " example frame", loading: "lazy" }) : h("div", { class: "auto" }, "✦"),
+          h("div", {}, h("h3", {}, d.name), h("p", { class: "small" }, d.what), d.use_for ? h("p", { class: "small muted" }, "Used for " + d.use_for + ".") : h("p", { class: "small muted" }, "Recommended."))));
+      card.addEventListener("click", () => { chosen.look = d.key; lookGrid.querySelectorAll(".pick").forEach((x) => x.classList.remove("on")); card.classList.add("on"); });
+      lookGrid.append(card);
+    });
+    go.addEventListener("click", async () => {
+      go.disabled = true; msg.textContent = "Starting the render on Cloud Run…";
+      try { const r = await api("/api/compose", { method: "POST", body: JSON.stringify(chosen) }); location.hash = "run=" + r.job + "/" + r.run; }
+      catch (e) { msg.textContent = e.message; go.disabled = false; }
+    });
+    nodes.push(
+      h("h2", {}, "1 · Recording and script"), recGrid,
+      h("h2", {}, "2 · Design library"), lookGrid,
+      h("div", { class: "row", style: "margin-top:22px" }, go, h("span", { class: "muted small" }, "A one-minute video takes about ten minutes. You can leave the page and come back.")),
+      msg
+    );
+    if (active.length) nodes.push(h("h2", {}, "In progress"), h("div", { class: "runs" }, active.map(runTile)));
+  } else {
+    const lookGrid = h("div", { class: "grid" }, looks.map((d) => h("div", { class: "card" },
+      h("div", { class: "design" },
+        d.image ? h("img", { src: d.image, alt: d.name + " example frame", loading: "lazy" }) : h("div", { class: "auto" }, "✦"),
+        h("div", {}, h("h3", {}, d.name), h("p", { class: "small" }, d.what), d.use_for ? h("p", { class: "small muted" }, "Used for " + d.use_for + ".") : h("p", { class: "small muted" }, "Automatic selection."))))));
+    nodes.push(h("h2", {}, "Design library"), lookGrid);
+  }
+
+  nodes.push(h("h2", {}, "Finished videos"),
+    done.length ? h("div", { class: "runs" }, done.map(runTile)) : h("p", { class: "muted" }, "None yet."));
+  show(...nodes);
+}
+function addCard() {
+  const title = h("input", { type: "text", placeholder: "For example: IELTS tip for students", maxlength: "80" });
+  const name = h("input", { type: "text", placeholder: "Short id, for example IELTS-TIP-01", maxlength: "40" });
+  const file = h("input", { type: "file", accept: "video/mp4" });
+  const script = h("textarea", { placeholder: "The exact words spoken in the recording" });
+  const msg = h("div", { class: "msg" });
+  const send = h("button", { class: "btn ghost", type: "submit" }, "Add to the library");
+  const form = h("form", { hidden: true, onsubmit: async (ev) => {
+    ev.preventDefault(); msg.textContent = "";
+    const f = file.files[0];
+    if (!f) { msg.textContent = "Choose the MP4 file."; return; }
+    if (f.size > home.limits.megabytes * 1024 * 1024) { msg.textContent = "The file is larger than " + home.limits.megabytes + " MB."; return; }
+    send.disabled = true; msg.textContent = "Uploading…";
+    try {
+      const r = await api("/api/add?name=" + encodeURIComponent(name.value.trim()), { method: "POST", body: f,
+        headers: { "Content-Type": "video/mp4", "X-Script": encodeURIComponent(script.value), "X-Title": encodeURIComponent(title.value) } });
+      chosen.job = r.name; showHome();
+    } catch (e) { msg.textContent = e.message; send.disabled = false; }
+  } }, h("label", {}, "Title"), title, h("label", {}, "Short id (letters, digits, - and _)"), name, h("label", {}, "Recording (MP4)"), file, h("label", {}, "Script"), script,
+     h("div", { class: "row", style: "margin-top:14px" }, send), msg);
+  const open = h("button", { class: "btn ghost", type: "button", onclick: () => { form.hidden = !form.hidden; } }, "Add a recording");
+  return h("div", { class: "card" }, h("h3", {}, "New recording"),
+    h("p", { class: "small muted" }, "One presenter in front of a plain green background, with the script that was spoken. MP4, up to 31 MB."), open, form);
+}
+
+/* ---------- one run ---------- */
+async function showRun(job, run, first) {
+  clearTimeout(timer);
+  if (first) show(h("p", { class: "muted" }, "Loading…"));
+  let s;
+  try { s = await api("/api/run?job=" + encodeURIComponent(job) + "&run=" + encodeURIComponent(run)); }
+  catch (e) { if (e.message !== "code") show(back(), h("p", { class: "bad" }, e.message)); return; }
+  const live = s.status === "RUNNING" || s.status === "STARTING";
+  const keepVideoTime = {};
+  app.querySelectorAll("video").forEach((v) => { keepVideoTime[v.dataset.key] = { t: v.currentTime, playing: !v.paused }; });
+
+  const steps = h("ul", { class: "steps" }, s.steps.map((st) => h("li", { class: st.state },
+    h("span", { class: "dot" }), h("div", {}, h("div", {}, h("strong", {}, st.title)), h("div", { class: "small muted" }, st.what)),
+    h("span", { class: "small muted" }, st.state === "done" || st.state === "failed" ? clock(st.seconds) : st.state === "running" ? "now" : ""))));
+  const left = h("div", { class: "card" }, steps,
+    live ? h("p", { class: "small muted", style: "margin-top:10px" }, "This page refreshes itself. Rendering is the long step.") : null,
+    s.status === "NOT_STARTED" ? h("p", { class: "bad small" }, "The render job did not start. Go back and try again.") : null,
+    s.status === "LOST" ? h("p", { class: "bad small" }, "No news from the render job for 30 minutes.") : null,
+    s.status === "STOPPED" ? h("p", { class: "bad small" }, "It stopped at “" + s.stopped_at + "”. The run log says why.") : null);
+
+  const right = h("div", { class: "stack" });
+  exitBtn.hidden = false;
+  if (s.video) {
+    right.append(h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "Finished video"),
+      h("div", { class: "videos" },
+        h("figure", {}, h("video", { src: s.video, poster: s.cover, controls: true, playsinline: true, preload: "metadata", "data-key": "out" }), h("figcaption", {}, "Composed video")),
+        s.recording ? h("figure", {}, h("video", { src: s.recording + "#t=0.5", controls: true, playsinline: true, preload: "metadata", "data-key": "in" }), h("figcaption", {}, "The recording as it came in")) : null)));
+  }
+  if (s.plan) {
+    const p = s.plan, over = p.chosen_by && p.chosen_by !== "Gemini";
+    right.append(h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "Gemini’s choice"),
+      h("div", { class: "big" }, p.look_name),
+      h("p", { class: "muted small" }, over ? "Set by the person. Gemini would have chosen " + (p.gemini_look_name || p.gemini_look || "—") + "." : "Chosen by " + (p.model || "Gemini") + " from the design library."),
+      p.reason ? h("p", { class: "quote" }, p.reason) : null,
+      p.observations ? h("dl", {}, Object.entries(p.observations).filter(([, v]) => v !== null && v !== "").flatMap(([k, v]) =>
+        [h("dt", {}, k.replace(/_/g, " ")), h("dd", {}, String(v))])) : null));
+    right.append(h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "Scene plan"),
+      h("p", { class: "small muted" }, "Gemini proposed " + p.proposed + " on-screen moments; " + p.kept + " passed the word-for-word check against the script." +
+        (p.cover ? " Cover: “" + p.cover + "”." : "") + (p.tag ? " Tag: “" + p.tag + "”." : "")),
+      h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "At"), h("th", {}, "Kind"), h("th", {}, "On screen"))),
+        h("tbody", {}, p.moments.map((m) => h("tr", {}, h("td", { class: "num" }, clock(m.at)), h("td", {}, m.kind[0].toUpperCase() + m.kind.slice(1)), h("td", {}, m.text))))),
+      p.dropped && p.dropped.length ? h("div", { style: "margin-top:12px" }, h("div", { class: "small" }, h("strong", {}, "Removed by the checker")),
+        h("ul", { class: "plain small muted" }, p.dropped.map((d) => h("li", {}, (d.text || d.item || "") + " — " + (d.why || ""))))) : null));
+  }
+  if (s.sheet && !s.video) {
+    right.append(h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "Preview frames"),
+      h("p", { class: "small muted" }, "Composed before the full render starts."), h("img", { class: "sheet", src: s.sheet, alt: "Preview frames of the video" })));
+  }
+  if (s.report) {
+    right.append(h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "Checks on the finished video"),
+      h("p", {}, h("strong", { class: s.report.passed === s.report.of ? "ok" : "bad" }, s.report.passed + " of " + s.report.of + " passed"),
+        h("span", { class: "muted small" }, "  ·  " + clock(s.report.seconds) + " long  ·  loudness " + s.report.loudness + " LUFS")),
+      h("details", {}, h("summary", { class: "small" }, "Show every check"),
+        h("ul", { class: "plain small" }, s.report.checks.map((c) => h("li", { class: c.ok ? "" : "bad" }, (c.ok ? "✓ " : "✗ ") + c.name))))));
+  }
+  if (s.heard) {
+    const lo = s.heard.left_out || {}, parts = [lo.at_the_start, lo.at_the_end].filter(Boolean);
+    right.append(h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "Recording heard"),
+      h("p", {}, s.heard.script_words + " script words timed over " + clock(s.heard.seconds) +
+        (s.heard.share_matched ? "; " + Math.round(s.heard.share_matched * 100) + "% matched by speech-to-text." : ".")),
+      parts.map((x) => h("p", { class: "small muted" }, "Left out of the captions: “" + x.script_words + "” — these script words are not in the recording’s sound."))));
+  }
+  if (s.video || s.cover || (s.downloads && s.downloads.length)) {
+    right.append(h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "Files"),
+      h("div", { class: "row" }, s.video ? h("a", { class: "btn ghost", href: s.video, download: "" }, "Video (MP4)") : null,
+        s.cover ? h("a", { class: "btn ghost", href: s.cover, download: "" }, "Cover (PNG)") : null,
+        (s.downloads || []).map((d) => h("a", { class: "btn ghost", href: d.href, target: "_blank", rel: "noopener" }, d.name)))));
+  }
+  if (!right.children.length) right.append(h("div", { class: "card" }, h("p", { class: "muted" }, s.status === "STARTING" ? "Cloud Run is starting the render job. The first news arrives in about a minute." : "Waiting for the first results…")));
+
+  app.replaceChildren(back(), h("div", { class: "row", style: "margin:8px 0 18px" }, h("h1", { style: "margin:0" }, s.title), pill(s.status)),
+    h("div", { class: "two" }, left, right));
+  app.querySelectorAll("video").forEach((v) => {
+    const k = keepVideoTime[v.dataset.key];
+    if (k && k.t > 0) { v.currentTime = k.t; if (k.playing) v.play().catch(() => {}); }
+  });
+  if (first) window.scrollTo(0, 0);
+  if (live) timer = setTimeout(() => { if (!document.hidden && anyPlaying()) { timer = setTimeout(() => showRun(job, run, false), 4000); } else showRun(job, run, false); }, 5000);
+}
+function anyPlaying() { return Array.from(app.querySelectorAll("video")).some((v) => !v.paused); }
+function back() { return h("a", { href: "#", class: "small" }, "← All recordings"); }
+
+/* ---------- start ---------- */
+async function route() {
+  clearTimeout(timer);
+  let me;
+  try { me = await api("/api/me"); } catch (e) { show(h("p", { class: "bad" }, e.message)); return; }
+  role = me.role || null;
+  if (!me.allowed) { gate(); return; }
+  exitBtn.hidden = false;
+  const m = /^#run=([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (m) showRun(m[1], m[2], true); else showHome();
+}
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>
